@@ -393,11 +393,12 @@ async def tautulli_login(user=Depends(current_user)):
     if hit and hit[1] > time.time() + 86400:
         return hit[0]
     token = plex_token(name)
-    url = CFG["tautulli"][0]
+    url, key = CFG["tautulli"]
     if not (token and url and LINKS["tautulli"]):
         raise HTTPException(409, "Sign out of Marquee and back in once, then reopen Tautulli")
+    # the API key lets a trusted app call /auth/signin without a browser CSRF token
     r = await http.post(f"{url}/auth/signin", data={"token": token, "remember_me": "1", "admin_login": "1"},
-                        headers={"Accept": "application/json"})
+                        headers={"Accept": "application/json", "X-Api-Key": key})
     body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     if r.status_code != 200 or body.get("status") != "success":
         raise HTTPException(502, f"Tautulli refused the sign-in ({body.get('message') or r.status_code})")
