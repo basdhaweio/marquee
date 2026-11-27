@@ -83,6 +83,34 @@ def current_user(request: Request):
     return data
 
 
+# ---------------------------------------------------------------- plex tokens (server-side only)
+# Kept so Marquee can sign its admin into Tautulli on their behalf: Google/Apple sign-in refuses to run in the
+# Android app's WebView, so "Sign in with Plex" inside the Tautulli portal can't work there.
+_TOKENS = DATA / "plex_tokens.json"
+
+
+def save_plex_token(user: str, token: str):
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+        data = json.loads(_TOKENS.read_text()) if _TOKENS.exists() else {}
+        if data.get(user) == token:
+            return
+        data[user] = token
+        tmp = _TOKENS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        os.chmod(tmp, 0o600)
+        tmp.replace(_TOKENS)
+    except OSError:
+        pass  # portals just fall back to their own login page
+
+
+def plex_token(user: str):
+    try:
+        return json.loads(_TOKENS.read_text()).get(user)
+    except (OSError, ValueError):
+        return None
+
+
 # ---------------------------------------------------------------- service clients
 async def arr(name, path, method="GET", params=None, body=None):
     url, key = CFG[name]

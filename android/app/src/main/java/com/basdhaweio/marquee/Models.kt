@@ -109,5 +109,6 @@ import kotlinx.serialization.Serializable
 @Serializable data class AppLatest(val versionCode: Int = 0, val versionName: String? = null, val notes: String? = null, val url: String? = null)
 
 @Serializable data class ServiceLink(val label: String = "", val url: String = "")
+@Serializable data class PortalCookie(val url: String, val name: String, val value: String, val path: String = "/", val maxAge: Long = 0)
 
 @Serializable data class Items<T>(val items: List<T> = emptyList())

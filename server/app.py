@@ -17,8 +17,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from server.core import (ALLOWED, APP_SESSION_DAYS, BASE, CLIENT_ID, COOKIE_SECURE, LABEL, LINKS, SERVICES,
-                         SESSION_DAYS, WEB, arr, configured, current_user, http, poster, quality_name, safe, seerr,
-                         sign, tautulli)
+                         SESSION_DAYS, WEB, CFG, arr, configured, current_user, http, plex_token, poster,
+                         quality_name, safe, save_plex_token, seerr, sign, tautulli)
 
 app = FastAPI(title="Marquee", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -57,6 +57,7 @@ async def check_pin(pin_id: int, response: Response, client: str = "web"):
     name = (user.get("username") or user.get("title") or "").lower()
     if name not in ALLOWED:
         return JSONResponse({"status": "denied", "user": name}, status_code=403)
+    save_plex_token(name, token)
     if client == "android":   # the app keeps this and sends it as a Bearer token
         return {"status": "ok", "user": name, "thumb": user.get("thumb"),
                 "token": sign({"u": name, "exp": time.time() + APP_SESSION_DAYS * 86400, "c": "android"})}
@@ -378,6 +379,33 @@ async def library():
 @api.get("/links")
 async def links():
     return {n: {"label": LABEL[n], "url": LINKS[n]} for n in SERVICES if LINKS[n]}
+
+
+_portal_cookies: dict = {}  # user -> (cookie, expires_at); reused so each open doesn't add a Tautulli login
+
+
+@api.get("/portal/tautulli/login")
+async def tautulli_login(user=Depends(current_user)):
+    """A Tautulli login cookie for the signed-in admin, so the app's Tautulli portal opens already signed in.
+    Tautulli's own signin endpoint takes a Plex token and checks it belongs to the Plex server admin."""
+    name = user["u"]
+    hit = _portal_cookies.get(name)
+    if hit and hit[1] > time.time() + 86400:
+        return hit[0]
+    token = plex_token(name)
+    url = CFG["tautulli"][0]
+    if not (token and url and LINKS["tautulli"]):
+        raise HTTPException(409, "Sign out of Marquee and back in once, then reopen Tautulli")
+    r = await http.post(f"{url}/auth/signin", data={"token": token, "remember_me": "1", "admin_login": "1"},
+                        headers={"Accept": "application/json"})
+    body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    if r.status_code != 200 or body.get("status") != "success":
+        raise HTTPException(502, f"Tautulli refused the sign-in ({body.get('message') or r.status_code})")
+    path = "/" + httpx.URL(LINKS["tautulli"]).path.strip("/")
+    cookie = {"url": LINKS["tautulli"], "name": f"tautulli_token_{body['uuid']}", "value": body["token"],
+              "path": path, "maxAge": 30 * 86400}
+    _portal_cookies[name] = (cookie, time.time() + 30 * 86400)
+    return cookie
 
 
 # ---------------------------------------------------------------- routers
