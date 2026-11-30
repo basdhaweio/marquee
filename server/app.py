@@ -381,18 +381,12 @@ async def links():
     return {n: {"label": LABEL[n], "url": LINKS[n]} for n in SERVICES if LINKS[n]}
 
 
-_portal_cookies: dict = {}  # user -> (cookie, expires_at); reused so each open doesn't add a Tautulli login
-
-
 @api.get("/portal/tautulli/login")
 async def tautulli_login(user=Depends(current_user)):
     """A Tautulli login cookie for the signed-in admin, so the app's Tautulli portal opens already signed in.
     Tautulli's own signin endpoint takes a Plex token and checks it belongs to the Plex server admin."""
-    name = user["u"]
-    hit = _portal_cookies.get(name)
-    if hit and hit[1] > time.time() + 86400:
-        return hit[0]
-    token = plex_token(name)
+    # A fresh sign-in on every open: a cached cookie dies whenever anything hits Tautulli's /auth/logout.
+    token = plex_token(user["u"])
     url, key = CFG["tautulli"]
     if not (token and url and LINKS["tautulli"]):
         raise HTTPException(409, "Sign out of Marquee and back in once, then reopen Tautulli")
@@ -405,7 +399,6 @@ async def tautulli_login(user=Depends(current_user)):
     path = "/" + httpx.URL(LINKS["tautulli"]).path.strip("/")
     cookie = {"url": LINKS["tautulli"], "name": f"tautulli_token_{body['uuid']}", "value": body["token"],
               "path": path, "maxAge": 30 * 86400}
-    _portal_cookies[name] = (cookie, time.time() + 30 * 86400)
     return cookie
 
 

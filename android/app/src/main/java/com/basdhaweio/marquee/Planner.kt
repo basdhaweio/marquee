@@ -249,16 +249,19 @@ private fun appLabel(app: String) = when (app) { "radarr" -> "Radarr"; "radarr4k
 fun PortalScreen(nav: NavHostController, svc: String) {
     val deps = LocalDeps.current
     val link by produceState<Result<ServiceLink>?>(null, svc) {
-        value = runCatching { deps.api.links()[svc] ?: error("No link is configured for $svc") }
+        val found = runCatching { deps.api.links()[svc] ?: error("No link is configured for $svc") }
         // Tautulli's "Sign in with Plex" can't finish in a WebView (Google/Apple refuse embedded browsers), so the
         // server signs us in and we hand the cookie to the WebView first. If it fails, the normal login page shows.
-        if (svc == "tautulli" && value?.isSuccess == true) {
+        // The page must not load until the cookie is in: an unsigned load redirects to /auth/logout, and if the
+        // cookie lands mid-redirect, that logout revokes it.
+        if (svc == "tautulli" && found.isSuccess) {
             runCatching { deps.api.portalLogin(svc) }.onSuccess { c ->
                 val cm = CookieManager.getInstance()
                 cm.setCookie(c.url, "${c.name}=${c.value}; Path=${c.path}; Max-Age=${c.maxAge}; Secure; HttpOnly; SameSite=Lax")
                 cm.flush()
             }
         }
+        value = found
     }
     when (val l = link) {
         null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Muted("Opening…") }
