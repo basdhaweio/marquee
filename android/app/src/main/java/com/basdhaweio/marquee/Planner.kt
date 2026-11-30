@@ -2,9 +2,12 @@ package com.basdhaweio.marquee
 
 import android.annotation.SuppressLint
 import android.os.Message
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -273,7 +276,7 @@ fun PortalScreen(nav: NavHostController, svc: String) {
 /** [secureHost]: Tautulli builds http:// redirects behind the Tailscale HTTPS proxy (and Android blocks cleartext),
  *  so http links to that host are upgraded to https. */
 @SuppressLint("SetJavaScriptEnabled")
-private fun WebView.setUp(secureHost: String?) {
+private fun WebView.setUp(secureHost: String?, report: (String) -> Unit = {}) {
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.setSupportMultipleWindows(true)
@@ -284,9 +287,24 @@ private fun WebView.setUp(secureHost: String?) {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val u = request.url
             if (u.scheme == "http" && u.host == secureHost) {
+                report("upgrade-to-https ${u.path}")
                 view.loadUrl(u.buildUpon().scheme("https").build().toString()); return true
             }
             return u.scheme != "http" && u.scheme != "https"
+        }
+        // diagnostics: sent to the server log so a blank portal can be explained without a USB debugger
+        override fun onPageFinished(view: WebView, url: String) {
+            report("finished ${android.net.Uri.parse(url).path}")
+            view.evaluateJavascript("(function(){var b=document.body;return JSON.stringify({title:document.title," +
+                "text:b?b.innerText.length:-1,html:document.documentElement.outerHTML.length,w:innerWidth,h:innerHeight," +
+                "bodyH:b?b.scrollHeight:-1,disp:b?getComputedStyle(b).display:'',vis:b?getComputedStyle(b).visibility:''," +
+                "op:b?getComputedStyle(b).opacity:'',start:b?b.innerText.slice(0,200):''})})()") { report("page $it") }
+        }
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            report("error ${error.errorCode} ${error.description} ${request.url.path}")
+        }
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            report("http ${response.statusCode} ${request.url.path}")
         }
     }
 }
@@ -294,13 +312,23 @@ private fun WebView.setUp(secureHost: String?) {
 @Composable
 private fun PortalWeb(nav: NavHostController, url: String, title: String) {
     val ctx = LocalContext.current
+    val deps = LocalDeps.current
+    val scope = rememberCoroutineScope()
+    val report: (String) -> Unit = remember(url) {
+        val sent = java.util.concurrent.atomic.AtomicInteger()
+        { msg -> if (sent.getAndIncrement() < 80) scope.launch { runCatching { deps.api.portalLog(title, msg) } } }
+    }
     var progress by remember { mutableStateOf(0) }
     var popup by remember { mutableStateOf<WebView?>(null) }
     val host = remember(url) { android.net.Uri.parse(url).host }
     val web = remember(url) {
         WebView(ctx).apply {
-            setUp(host)
+            setUp(host, report)
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    report("console ${m.messageLevel()} ${m.message().take(300)} @${android.net.Uri.parse(m.sourceId()).path}:${m.lineNumber()}")
+                    return false
+                }
                 override fun onProgressChanged(view: WebView, newProgress: Int) { progress = newProgress }
                 override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
                     val child = WebView(view.context).apply {

@@ -109,6 +109,9 @@ class Api(private val session: Session) {
     suspend fun links(): Map<String, ServiceLink> = get("/api/links")
     /** A login cookie the server got for us, so the portal opens signed in (only Tautulli has one). */
     suspend fun portalLogin(svc: String): PortalCookie = get("/api/portal/$svc/login")
+    suspend fun portalLog(svc: String, msg: String) {
+        raw("POST", "/api/portal/log", buildJsonObject { put("svc", svc); put("msg", msg) })
+    }
 
     // ---- library
     suspend fun shows(q: String = ""): Items<Show> = get("/api/shows", mapOf("q" to q))

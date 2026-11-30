@@ -381,6 +381,14 @@ async def links():
     return {n: {"label": LABEL[n], "url": LINKS[n]} for n in SERVICES if LINKS[n]}
 
 
+@api.post("/portal/log")
+async def portal_log(request: Request, user=Depends(current_user)):
+    """The app's in-app portals report page errors here, so a blank page can be diagnosed from the server log."""
+    body = await request.json()
+    print(f"[portal] {user['u']} {str(body.get('svc'))[:20]}: {str(body.get('msg'))[:600]}", flush=True)
+    return {"ok": True}
+
+
 @api.get("/portal/tautulli/login")
 async def tautulli_login(user=Depends(current_user)):
     """A Tautulli login cookie for the signed-in admin, so the app's Tautulli portal opens already signed in.
