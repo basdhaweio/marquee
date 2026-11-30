@@ -316,7 +316,8 @@ private fun PortalWeb(nav: NavHostController, url: String, title: String) {
     val scope = rememberCoroutineScope()
     val report: (String) -> Unit = remember(url) {
         val sent = java.util.concurrent.atomic.AtomicInteger()
-        { msg -> if (sent.getAndIncrement() < 80) scope.launch { runCatching { deps.api.portalLog(title, msg) } } }
+        val f: (String) -> Unit = { msg -> if (sent.getAndIncrement() < 80) scope.launch { runCatching { deps.api.portalLog(title, msg) } } }
+        f
     }
     var progress by remember { mutableStateOf(0) }
     var popup by remember { mutableStateOf<WebView?>(null) }
